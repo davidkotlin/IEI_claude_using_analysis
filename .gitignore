@@ -1,0 +1,7 @@
+# 排除所有檔案
+*
+
+# 但保留以下
+!*.py
+!plan.txt
+!.gitignore
