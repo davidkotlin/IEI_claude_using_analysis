@@ -4,7 +4,7 @@ import os
 from datetime import datetime, timedelta
 from pathlib import Path
 
-DB_DIR = Path("/var/www/claude_monitor/db")
+DB_DIR = Path("/opt/claude_monitor/db")
 DB_PATH = DB_DIR / "monitor.db"
 
 
