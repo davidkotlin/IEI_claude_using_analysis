@@ -5,6 +5,7 @@ from db_process import db_exists, init_db, import_from_bytes, load_all_data
 
 # --- 1. 網頁基本設定 ---
 st.set_page_config(page_title="Claude Using Analysis", layout="wide")
+
 st.markdown("""
 <style>
 [data-testid="stSidebar"] [data-baseweb="select"] > div {
@@ -13,6 +14,7 @@ st.markdown("""
 }
 </style>
 """, unsafe_allow_html=True)
+
 # --- 2. 側邊欄：檔案上傳區 ---
 st.sidebar.image("https://www.ieiworld.com/images/logo.png", width=150)
 st.sidebar.title("📁 1. 資料上傳")
@@ -22,6 +24,7 @@ st.sidebar.title("📁 1. 資料上傳")
 def load_df_from_db():
     users, conversations = load_all_data()
     total_user_count = len(users)
+    all_user_names = sorted([u["full_name"] for u in users if u.get("full_name")])
     records = []
     for c in conversations:
         records.append({
@@ -33,44 +36,34 @@ def load_df_from_db():
             "總對話來回數": c["total_messages"],
             "總調用工具數": c["tool_use_count"],
         })
-    return pd.DataFrame(records), total_user_count
+    return pd.DataFrame(records), total_user_count, all_user_names
 
 # 判斷 db 是否存在
-if db_exists():
-    df, total_user_count = load_df_from_db()
-
-    # 側邊欄：新增資料
-    st.sidebar.markdown("請上傳新的 JSON 檔案來新增資料：")
-    new_users = st.sidebar.file_uploader("上傳 users.json", type=["json"], key="new_users")
-    new_conv = st.sidebar.file_uploader("上傳 conversations.json", type=["json"], key="new_conv")
-    if new_users and new_conv:
-        if st.sidebar.button("匯入資料"):
-            with st.spinner("匯入中..."):
-                result = import_from_bytes(new_users.getvalue(), new_conv.getvalue())
-                st.cache_data.clear()
-            st.sidebar.success(
-                f"完成！新增對話 {result['conv_inserted']} 筆，"
-                f"略過重複 {result['conv_skipped_dup']} 筆、"
-                f"週末 {result['conv_skipped_weekend']} 筆、"
-                f"空對話 {result['conv_skipped_empty']} 筆。"
-            )
-            st.rerun()
-else:
-    st.sidebar.markdown("尚未建立資料庫，請上傳 JSON 檔案來初始化：")
-    users_file = st.sidebar.file_uploader("上傳 users.json", type=["json"], key="init_users")
-    conv_file = st.sidebar.file_uploader("上傳 conversations.json", type=["json"], key="init_conv")
+if not db_exists():
     st.info("👈 尚未建立資料庫，請先於左側上傳 JSON 檔案來初始化。")
-    if users_file and conv_file:
-        if st.sidebar.button("建立資料庫並匯入"):
-            with st.spinner("建立資料庫中..."):
-                init_db()
-                result = import_from_bytes(users_file.getvalue(), conv_file.getvalue())
-                st.cache_data.clear()
-            st.sidebar.success(
-                f"資料庫建立完成！匯入對話 {result['conv_inserted']} 筆。"
-            )
-            st.rerun()
+
+# 側邊欄：手動補傳（初始化或補資料皆可用）
+st.sidebar.markdown("請上傳 JSON 檔案來新增或初始化資料：")
+manual_users = st.sidebar.file_uploader("上傳 users.json", type=["json"], key="manual_users")
+manual_conv = st.sidebar.file_uploader("上傳 conversations.json", type=["json"], key="manual_conv")
+if manual_users and manual_conv:
+    if st.sidebar.button("匯入資料"):
+        with st.spinner("匯入中..."):
+            init_db()
+            result = import_from_bytes(manual_users.getvalue(), manual_conv.getvalue())
+            st.cache_data.clear()
+        st.sidebar.success(
+            f"完成！新增對話 {result['conv_inserted']} 筆，"
+            f"略過重複 {result['conv_skipped_dup']} 筆、"
+            f"週末 {result['conv_skipped_weekend']} 筆、"
+            f"空對話 {result['conv_skipped_empty']} 筆。"
+        )
+        st.rerun()
+
+if not db_exists():
     st.stop()
+
+df, total_user_count, all_user_names = load_df_from_db()
 
 if df.empty:
     st.warning("資料庫中找不到符合條件的對話紀錄。")
@@ -98,8 +91,7 @@ if isinstance(date_range, tuple):
 else:
     start_date = end_date = date_range
 
-available_users = sorted(df['員工姓名'].unique())
-selected_users = st.sidebar.multiselect("👥 選擇特定用戶", available_users, default=available_users, max_selections=None)
+selected_users = st.sidebar.multiselect("👥 選擇特定用戶", all_user_names, default=all_user_names, max_selections=None)
 
 filtered_df = df[
     (df['發生日期'] >= start_date) &
@@ -108,7 +100,14 @@ filtered_df = df[
 ]
 
 # --- 5. 主畫面：儀表板 UI ---
-st.title("📊 Claude Using Analysis")
+col_title, col_refresh = st.columns([6, 1])
+with col_title:
+    st.title("📊 Claude Using Analysis")
+with col_refresh:
+    st.markdown("<br>", unsafe_allow_html=True)
+    if st.button("🔄 重新整理"):
+        st.cache_data.clear()
+        st.rerun()
 if start_date == end_date:
     st.subheader(f"資料區間：{start_date}")
 else:
@@ -164,12 +163,20 @@ with col_tog:
 if show_inactive:
     active_names = set(filtered_df['員工姓名'].unique())
     inactive_names = sorted(set(selected_users) - active_names)
+    # 補上完全沒有對話記錄的人（不在 df 裡）
+    never_used = sorted(set(all_user_names) - set(df['員工姓名'].unique()))
+    # 只加入有被 selected_users 選到的
+    inactive_names = sorted(set(inactive_names) | (set(never_used) & set(selected_users)))
 
     st.markdown(f"#### 未使用者名單（共 {len(inactive_names)} 人）")
     if inactive_names:
+        search_inactive = st.text_input("🔍 搜尋姓名", placeholder="輸入關鍵字...", key="search_inactive")
+        filtered_inactive = [n for n in inactive_names if search_inactive.lower() in n.lower()] if search_inactive else inactive_names
         cols = st.columns(4)
-        for i, name in enumerate(inactive_names):
+        for i, name in enumerate(filtered_inactive):
             cols[i % 4].markdown(f"- {name}")
+        if search_inactive and not filtered_inactive:
+            st.info("找不到符合的姓名。")
     else:
         st.success("此區間內所有人都有使用記錄。")
 else:
