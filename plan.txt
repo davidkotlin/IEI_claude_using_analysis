@@ -5,3 +5,5 @@
 預估運算成本 (Cost Proxy)： 雖然無法拿到精確美金花費，但你可以用一個簡單的公式：(human_chars + ai_chars) / 4 來粗估 Token 數量，讓長官對系統的運算負載有一個具象的數字概念。
 
 離峰/尖峰使用熱力圖： 員工都在什麼時間點最常呼叫 AI？這有助於評估整體 IT 基礎設施的流量。
+
+資料來源https://drive.google.com/drive/folders/1ao8r_qrWpl0-x0cKbDBYcx7cCpKb0dW4?usp=sharing
